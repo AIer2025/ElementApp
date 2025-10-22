@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>模块数据监控系统</title>
+    <!-- 引入Element Plus样式 -->
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <!-- 引入Vue3和Element Plus -->
+    <script src="https://unpkg.com/vue@3"></script>
+    <script src="https://unpkg.com/element-plus"></script>
+    <!-- 引入Excel导出库 -->
+    <script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            background-color: #f5f7fa;
+            color: #333;
+            line-height: 1.6;
+        }
+        .app-container {
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #e6e6e6;
+        }
+        .header h1 {
+            color: #409EFF;
+            font-size: 24px;
+            font-weight: 600;
+        }
+        .main-content {
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+        .search-area {
+            padding: 20px;
+            background: #f9fafc;
+            border-bottom: 1px solid #ebeef5;
+        }
+        .search-form {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 15px;
+        }
+        .table-area {
+            padding: 20px;
+        }
+        .pagination {
+            margin-top: 20px;
+            display: flex;
+            justify-content: flex-end;
+        }
+        .export-btn {
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: flex-end;
+        }
+        .stats-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: linear-gradient(45deg, #409EFF, #64b5ff);
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+        .stat-card.danger {
+            background: linear-gradient(45deg, #F56C6C, #f78989);
+        }
+        .stat-card.success {
+            background: linear-gradient(45deg, #67C23A, #85ce61);
+        }
+        .stat-card.warning {
+            background: linear-gradient(45deg, #E6A23C, #ebb563);
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+        .stat-label {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+        .module-tag {
+            display: inline-block;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            margin-right: 5px;
+        }
+        .module-tag.operation {
+            background: #ecf5ff;
+            color: #409EFF;
+        }
+        .module-tag.precision {
+            background: #f0f9eb;
+            color: #67C23A;
+        }
+        .module-tag.monitor {
+            background: #fdf6ec;
+            color: #E6A23C;
+        }
+        .module-tag.alarm {
+            background: #fef0f0;
+            color: #F56C6C;
+        }
+        .chart-container {
+            height: 300px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="app-container">
+            <div class="header">
+                <h1>模块数据监控系统</h1>
+                <div>
+                    <el-button type="info" @click="logout">退出系统</el-button>
+                </div>
+            </div>
+
+            <div class="main-content">
+                <el-tabs v-model="activeTab" type="card" @tab-change="handleTabChange">
+                    <el-tab-pane name="operation" label="模块运行数据">
+                        <div class="search-area">
+                            <el-form :model="operationQuery" class="search-form">
+                                <el-form-item label="模块名称">
+                                    <el-select v-model="operationQuery.moduleName" placeholder="请选择模块" clearable>
+                                        <el-option v-for="item in moduleOptions" :key="item" :label="item" :value="item" />
+                                    </el-select>
+                                </el-form-item>
+                                <el-form-item label="日期范围">
+                                    <el-date-picker
+                                        v-model="operationQuery.dateRange"
+                                        type="daterange"
+                                        range-separator="至"
+                                        start-placeholder="开始日期"
+                                        end-placeholder="结束日期"
+                                        value-format="YYYY-MM-DD"
+                                        clearable
+                                    />
+                                </el-form-item>
+                                <el-form-item>
+                                    <el-button type="primary" @click="loadOperationData">查询</el-button>
+                                    <el-button @click="resetOperationQuery">重置</el-button>
+                                </el-form-item>
+                            </el-form>
+                        </div>
+
+                        <div class="stats-cards">
+                            <div class="stat-card">
+                                <div class="stat-label">总运行时间</div>
+                                <div class="stat-value">{{ operationStats.totalRuntime }} 小时</div>
+                            </div>
+                            <div class="stat-card success">
+                                <div class="stat-label">总运行次数</div>
+                                <div class="stat-value">{{ operationStats.totalRuns }}</div>
+                            </div>
+                            <div class="stat-card danger">
+                                <div class="stat-label">总故障次数</div>
+                                <div class="stat-value">{{ operationStats.totalFailures }}</div>
+                            </div>
+                            <div class="stat-card warning">
+                                <div class="stat-label">平均运行时间</div>
+                                <div class="stat-value">{{ operationStats.avgRuntime }} 小时</div>
+                            </div>
+                        </div>
+
+                        <div class="table-area">
+                            <div class="export-btn">
+                                <el-button type="success" @click="exportExcel('operation')">导出Excel</el-button>
+                            </div>
+                            <el-table :data="operationData" stripe border height="400">
+                                <el-table-column prop="moduleName" label="模块名称" width="120">
+                                    <template #default="scope">
+                                        <span class="module-tag operation">{{ scope.row.moduleName }}</span>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="date" label="日期" width="120" />
+                                <el-table-column prop="runtime" label="运行时间(小时)" width="120" />
+                                <el-table-column prop="runCount" label="运行次数" width="100" />
+                                <el-table-column prop="failureCount" label="故障次数" width="100" />
+                                <el-table-column prop="availability" label="可用率(%)" width="100">
+                                    <template #default="scope">
+                                        <el-tag :type="scope.row.availability > 95 ? 'success' : scope.row.availability > 90 ? 'warning' : 'danger'">
+                                            {{ scope.row.availability }}%
+                                        </el-tag>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="lastMaintenance" label="上次维护" width="120" />
+                                <el-table-column prop="status" label="状态" width="100">
+                                    <template #default="scope">
+                                        <el-tag :type="scope.row.status === '正常' ? 'success' : 'danger'">
+                                            {{ scope.row.status }}
+                                        </el-tag>
+                                    </template>
+                                </el-table-column>
+                            </el-table>
+                            <div class="pagination">
+                                <el-pagination
+                                    v-model:current-page="operationQuery.page"
+                                    v-model:page-size="operationQuery.limit"
+                                    :page-sizes="[10, 20, 50, 100]"
+                                    :total="operationTotal"
+                                    layout="total, sizes, prev, pager, next, jumper"
+                                    @size-change="loadOperationData"
+                                    @current-change="loadOperationData"
+                                />
+                            </div>
+                        </div>
+                    </el-tab-pane>
+
+                    <el-tab-pane name="precision" label="模块精度数据">
+                        <div class="search-area">
+                            <el-form :model="precisionQuery" class="search-form">
+                                <el-form-item label="模块名称">
+                                    <el-select v-model="precisionQuery.moduleName" placeholder="请选择模块" clearable>
+                                        <el-option v-for="item in moduleOptions" :key="item" :label="item" :value="item" />
+                                    </el-select>
+                                </el-form-item>
+                                <el-form-item label="测试日期">
+                                    <el-date-picker
+                                        v-model="precisionQuery.testDate"
+                                        type="date"
+                                        placeholder="选择日期"
+                                        value-format="YYYY-MM-DD"
+                                        clearable
+                                    />
+                                </el-form-item>
+                                <el-form-item>
+                                    <el-button type="primary" @click="loadPrecisionData">查询</el-button>
+                                    <el-button @click="resetPrecisionQuery">重置</el-button>
+                                </el-form-item>
+                            </el-form>
+                        </div>
+
+                        <div class="chart-container">
+                            <!-- 这里可以放置精度数据的图表 -->
+                            <div style="text-align: center; padding: 100px 0; background: #f9fafc; border-radius: 8px;">
+                                <el-text type="info">精度数据趋势图表区域</el-text>
+                            </div>
+                        </div>
+
+                        <div class="table-area">
+                            <div class="export-btn">
+                                <el-button type="success" @click="exportExcel('precision')">导出Excel</el-button>
+                            </div>
+                            <el-table :data="precisionData" stripe border height="400">
+                                <el-table-column prop="moduleName" label="模块名称" width="120">
+                                    <template #default="scope">
+                                        <span class="module-tag precision">{{ scope.row.moduleName }}</span>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="testDate" label="测试日期" width="120" />
+                                <el-table-column prop="setValue" label="设置值" width="100" />
+                                <el-table-column prop="actualValue" label="实际值" width="100" />
+                                <el-table-column prop="deviation" label="偏差值" width="100">
+                                    <template #default="scope">
+                                        <el-text :type="Math.abs(scope.row.deviation) < 0.5 ? 'success' : Math.abs(scope.row.deviation) < 1 ? 'warning' : 'danger'">
+                                            {{ scope.row.deviation }}
+                                        </el-text>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="average" label="平均值" width="100" />
+                                <el-table-column prop="variance" label="方差" width="100" />
+                                <el-table-column prop="standardDeviation" label="标准差" width="100" />
+                                <el-table-column prop="testOperator" label="测试人员" width="100" />
+                                <el-table-column prop="result" label="结果" width="100">
+                                    <template #default="scope">
+                                        <el-tag :type="scope.row.result === '合格' ? 'success' : 'danger'">
+                                            {{ scope.row.result }}
+                                        </el-tag>
+                                    </template>
+                                </el-table-column>
+                            </el-table>
+                            <div class="pagination">
+                                <el-pagination
+                                    v-model:current-page="precisionQuery.page"
+                                    v-model:page-size="precisionQuery.limit"
+                                    :page-sizes="[10, 20, 50, 100]"
+                                    :total="precisionTotal"
+                                    layout="total, sizes, prev, pager, next, jumper"
+                                    @size-change="loadPrecisionData"
+                                    @current-change="loadPrecisionData"
+                                />
+                            </div>
+                        </div>
+                    </el-tab-pane>
+
+                    <el-tab-pane name="monitor" label="模块监控数据">
+                        <div class="search-area">
+                            <el-form :model="monitorQuery" class="search-form">
+                                <el-form-item label="模块名称">
+                                    <el-select v-model="monitorQuery.moduleName" placeholder="请选择模块" clearable>
+                                        <el-option v-for="item in moduleOptions" :key="item" :label="item" :value="item" />
+                                    </el-select>
+                                </el-form-item>
+                                <el-form-item label="监控时间">
+                                    <el-date-picker
+                                        v-model="monitorQuery.monitorTime"
+                                        type="datetime"
+                                        placeholder="选择日期时间"
+                                        value-format="YYYY-MM-DD HH:mm:ss"
+                                        clearable
+                                    />
+                                </el-form-item>
+                                <el-form-item>
+                                    <el-button type="primary" @click="loadMonitorData">查询</el-button>
+                                    <el-button @click="resetMonitorQuery">重置</el-button>
+                                </el-form-item>
+                            </el-form>
+                        </div>
+
+                        <div class="stats-cards">
+                            <div class="stat-card">
+                                <div class="stat-label">当前振动频率</div>
+                                <div class="stat-value">{{ monitorStats.vibration }} Hz</div>
+                            </div>
+                            <div class="stat-card success">
+                                <div class="stat-label">平均运行速度</div>
+                                <div class="stat-value">{{ monitorStats.speed }} RPM</div>
+                            </div>
+                            <div class="stat-card danger">
+                                <div class="stat-label">最高温度</div>
+                                <div class="stat-value">{{ monitorStats.temperature }} °C</div>
+                            </div>
+                            <div class="stat-card warning">
+                                <div class="stat-label">平均压力</div>
+                                <div class="stat-value">{{ monitorStats.pressure }} kPa</div>
+                            </div>
+                        </div>
+
+                        <div class="table-area">
+                            <div class="export-btn">
+                                <el-button type="success" @click="exportExcel('monitor')">导出Excel</el-button>
+                            </div>
+                            <el-table :data="monitorData" stripe border height="400">
+                                <el-table-column prop="moduleName" label="模块名称" width="120">
+                                    <template #default="scope">
+                                        <span class="module-tag monitor">{{ scope.row.moduleName }}</span>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="monitorTime" label="监控时间" width="150" />
+                                <el-table-column prop="vibration" label="振动频率(Hz)" width="120" />
+                                <el-table-column prop="speed" label="运行速度(RPM)" width="130" />
+                                <el-table-column prop="runtime" label="运行时间(小时)" width="130" />
+                                <el-table-column prop="temperature" label="运行温度(°C)" width="130">
+                                    <template #default="scope">
+                                        <el-text :type="scope.row.temperature < 60 ? 'success' : scope.row.temperature < 80 ? 'warning' : 'danger'">
+                                            {{ scope.row.temperature }}
+                                        </el-text>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="pressure" label="运行压力(kPa)" width="130">
+                                    <template #default="scope">
+                                        <el-text :type="scope.row.pressure < 200 ? 'success' : scope.row.pressure < 300 ? 'warning' : 'danger'">
+                                            {{ scope.row.pressure }}
+                                        </el-text>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="power" label="功率(W)" width="100" />
+                                <el-table-column prop="status" label="状态" width="100">
+                                    <template #default="scope">
+                                        <el-tag :type="scope.row.status === '正常' ? 'success' : 'danger'">
+                                            {{ scope.row.status }}
+                                        </el-tag>
+                                    </template>
+                                </el-table-column>
+                            </el-table>
+                            <div class="pagination">
+                                <el-pagination
+                                    v-model:current-page="monitorQuery.page"
+                                    v-model:page-size="monitorQuery.limit"
+                                    :page-sizes="[10, 20, 50, 100]"
+                                    :total="monitorTotal"
+                                    layout="total, sizes, prev, pager, next, jumper"
+                                    @size-change="loadMonitorData"
+                                    @current-change="loadMonitorData"
+                                />
+                            </div>
+                        </div>
+                    </el-tab-pane>
+
+                    <el-tab-pane name="alarm" label="模块报警数据">
+                        <div class="search-area">
+                            <el-form :model="alarmQuery" class="search-form">
+                                <el-form-item label="模块名称">
+                                    <el-select v-model="alarmQuery.moduleName" placeholder="请选择模块" clearable>
+                                        <el-option v-for="item in moduleOptions" :key="item" :label="item" :value="item" />
+                                    </el-select>
+                                </el-form-item>
+                                <el-form-item label="报警级别">
+                                    <el-select v-model="alarmQuery.level" placeholder="请选择级别" clearable>
+                                        <el-option v-for="item in alarmLevelOptions" :key="item.value" :label="item.label" :value="item.value" />
+                                    </el-select>
+                                </el-form-item>
+                                <el-form-item label="报警时间">
+                                    <el-date-picker
+                                        v-model="alarmQuery.dateRange"
+                                        type="daterange"
+                                        range-separator="至"
+                                        start-placeholder="开始日期"
+                                        end-placeholder="结束日期"
+                                        value-format="YYYY-MM-DD"
+                                        clearable
+                                    />
+                                </el-form-item>
+                                <el-form-item>
+                                    <el-button type="primary" @click="loadAlarmData">查询</el-button>
+                                    <el-button @click="resetAlarmQuery">重置</el-button>
+                                </el-form-item>
+                            </el-form>
+                        </div>
+
+                        <div class="stats-cards">
+                            <div class="stat-card danger">
+                                <div class="stat-label">今日报警次数</div>
+                                <div class="stat-value">{{ alarmStats.todayAlarms }}</div>
+                            </div>
+                            <div class="stat-card warning">
+                                <div class="stat-label">本周报警次数</div>
+                                <div class="stat-value">{{ alarmStats.weekAlarms }}</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-label">未处理报警</div>
+                                <div class="stat-value">{{ alarmStats.pendingAlarms }}</div>
+                            </div>
+                            <div class="stat-card success">
+                                <div class="stat-label">已解决报警</div>
+                                <div class="stat-value">{{ alarmStats.resolvedAlarms }}</div>
+                            </div>
+                        </div>
+
+                        <div class="table-area">
+                            <div class="export-btn">
+                                <el-button type="success" @click="exportExcel('alarm')">导出Excel</el-button>
+                            </div>
+                            <el-table :data="alarmData" stripe border height="400">
+                                <el-table-column prop="moduleName" label="模块名称" width="120">
+                                    <template #default="scope">
+                                        <span class="module-tag alarm">{{ scope.row.moduleName }}</span>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="alarmCode" label="报警代码" width="100" />
+                                <el-table-column prop="alarmInfo" label="报警信息" width="200" />
+                                <el-table-column prop="alarmTime" label="报警时间" width="150" />
+                                <el-table-column prop="level" label="报警级别" width="100">
+                                    <template #default="scope">
+                                        <el-tag :type="scope.row.level === '高危' ? 'danger' : scope.row.level === '中危' ? 'warning' : 'info'">
+                                            {{ scope.row.level }}
+                                        </el-tag>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="status" label="处理状态" width="100">
+                                    <template #default="scope">
+                                        <el-tag :type="scope.row.status === '已处理' ? 'success' : 'danger'">
+                                            {{ scope.row.status }}
+                                        </el-tag>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="handler" label="处理人" width="100" />
+                                <el-table-column prop="handleTime" label="处理时间" width="150" />
+                                <el-table-column prop="description" label="处理说明" width="200" show-overflow-tooltip />
+                            </el-table>
+                            <div class="pagination">
+                                <el-pagination
+                                    v-model:current-page="alarmQuery.page"
+                                    v-model:page-size="alarmQuery.limit"
+                                    :page-sizes="[10, 20, 50, 100]"
+                                    :total="alarmTotal"
+                                    layout="total, sizes, prev, pager, next, jumper"
+                                    @size-change="loadAlarmData"
+                                    @current-change="loadAlarmData"
+                                />
+                            </div>
+                        </div>
+                    </el-tab-pane>
+                </el-tabs>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, reactive, onMounted } = Vue;
+        const { ElMessage, ElMessageBox } = ElementPlus;
+
+        createApp({
+            setup() {
+                // 当前激活的标签页
+                const activeTab = ref('operation');
+                
+                // 模块选项
+                const moduleOptions = ref(['模块A', '模块B', '模块C', '模块D', '模块E']);
+                
+                // 报警级别选项
+                const alarmLevelOptions = ref([
+                    { value: '高危', label: '高危' },
+                    { value: '中危', label: '中危' },
+                    { value: '低危', label: '低危' }
+                ]);
+
+                // 运行数据查询条件
+                const operationQuery = reactive({
+                    moduleName: '',
+                    dateRange: [],
+                    page: 1,
+                    limit: 10
+                });
+                
+                // 运行统计数据
+                const operationStats = reactive({
+                    totalRuntime: 2456,
+                    totalRuns: 1230,
+                    totalFailures: 23,
+                    avgRuntime: 7.8
+                });
+                
+                // 运行数据
+                const operationData = ref([]);
+                const operationTotal = ref(0);
+
+                // 精度数据查询条件
+                const precisionQuery = reactive({
+                    moduleName: '',
+                    testDate: '',
+                    page: 1,
+                    limit: 10
+                });
+                
+                // 精度数据
+                const precisionData = ref([]);
+                const precisionTotal = ref(0);
+
+                // 监控数据查询条件
+                const monitorQuery = reactive({
+                    moduleName: '',
+                    monitorTime: '',
+                    page: 1,
+                    limit: 10
+                });
+                
+                // 监控统计数据
+                const monitorStats = reactive({
+                    vibration: 124.5,
+                    speed: 2450,
+                    temperature: 72.5,
+                    pressure: 215.3
+                });
+                
+                // 监控数据
+                const monitorData = ref([]);
+                const monitorTotal = ref(0);
+
+                // 报警数据查询条件
+                const alarmQuery = reactive({
+                    moduleName: '',
+                    level: '',
+                    dateRange: [],
+                    page: 1,
+                    limit: 10
+                });
+                
+                // 报警统计数据
+                const alarmStats = reactive({
+                    todayAlarms: 5,
+                    weekAlarms: 23,
+                    pendingAlarms: 8,
+                    resolvedAlarms: 42
+                });
+                
+                // 报警数据
+                const alarmData = ref([]);
+                const alarmTotal = ref(0);
+
+                // 加载运行数据
+                const loadOperationData = () => {
+                    // 模拟API调用
+                    setTimeout(() => {
+                        operationTotal.value = 35;
+                        operationData.value = [
+                            { moduleName: '模块A', date: '2023-06-01', runtime: 8.5, runCount: 12, failureCount: 0, availability: 100, lastMaintenance: '2023-05-20', status: '正常' },
+                            { moduleName: '模块B', date: '2023-06-01', runtime: 7.2, runCount: 8, failureCount: 1, availability: 87.5, lastMaintenance: '2023-05-25', status: '正常' },
+                            { moduleName: '模块C', date: '2023-06-01', runtime: 9.1, runCount: 15, failureCount: 0, availability: 100, lastMaintenance: '2023-05-18', status: '正常' },
+                            { moduleName: '模块D', date: '2023-06-01', runtime: 6.8, runCount: 10, failureCount: 2, availability: 80, lastMaintenance: '2023-05-22', status: '警告' },
+                            { moduleName: '模块E', date: '2023-06-01', runtime: 8.3, runCount: 9, failureCount: 0, availability: 100, lastMaintenance: '2023-05-15', status: '正常' },
+                            { moduleName: '模块A', date: '2023-06-02', runtime: 8.7, runCount: 13, failureCount: 0, availability: 100, lastMaintenance: '2023-05-20', status: '正常' },
+                            { moduleName: '模块B', date: '2023-06-02', runtime: 7.5, runCount: 9, failureCount: 0, availability: 100, lastMaintenance: '2023-05-25', status: '正常' },
+                            { moduleName: '模块C', date: '2023-06-02', runtime: 8.9, runCount: 14, failureCount: 1, availability: 92.9, lastMaintenance: '2023-05-18', status: '正常' },
+                            { moduleName: '模块D', date: '2023-06-02', runtime: 7.1, runCount: 11, failureCount: 0, availability: 100, lastMaintenance: '2023-05-22', status: '正常' },
+                            { moduleName: '模块E', date: '2023-06-02', runtime: 8.6, runCount: 10, failureCount: 0, availability: 100, lastMaintenance: '2023-05-15', status: '正常' }
+                        ];
+                    }, 300);
+                };
+
+                // 重置运行数据查询
+                const resetOperationQuery = () => {
+                    operationQuery.moduleName = '';
+                    operationQuery.dateRange = [];
+                    operationQuery.page = 1;
+                    loadOperationData();
+                };
+
+                // 加载精度数据
+                const loadPrecisionData = () => {
+                    // 模拟API调用
+                    setTimeout(() => {
+                        precisionTotal.value = 28;
+                        precisionData.value = [
+                            { moduleName: '模块A', testDate: '2023-06-01', setValue: 10.0, actualValue: 9.98, deviation: -0.02, average: 9.99, variance: 0.0002, standardDeviation: 0.014, testOperator: '张三', result: '合格' },
+                            { moduleName: '模块B', testDate: '2023-06-01', setValue: 10.0, actualValue: 10.05, deviation: 0.05, average: 10.02, variance: 0.0004, standardDeviation: 0.020, testOperator: '李四', result: '合格' },
+                            { moduleName: '模块C', testDate: '2023-06-01', setValue: 10.0, actualValue: 9.92, deviation: -0.08, average: 9.95, variance: 0.0006, standardDeviation: 0.024, testOperator: '王五', result: '合格' },
+                            { moduleName: '模块D', testDate: '2023-06-01', setValue: 10.0, actualValue: 10.12, deviation: 0.12, average: 10.07, variance: 0.0008, standardDeviation: 0.028, testOperator: '赵六', result: '不合格' },
+                            { moduleName: '模块E', testDate: '2023-06-01', setValue: 10.0, actualValue: 9.97, deviation: -0.03, average: 9.99, variance: 0.0001, standardDeviation: 0.010, testOperator: '钱七', result: '合格' },
+                            { moduleName: '模块A', testDate: '2023-06-02', setValue: 10.0, actualValue: 10.01, deviation: 0.01, average: 10.00, variance: 0.0001, standardDeviation: 0.010, testOperator: '张三', result: '合格' },
+                            { moduleName: '模块B', testDate: '2023-06-02', setValue: 10.0, actualValue: 9.96, deviation: -0.04, average: 9.98, variance: 0.0002, standardDeviation: 0.014, testOperator: '李四', result: '合格' },
+                            { moduleName: '模块C', testDate: '2023-06-02', setValue: 10.0, actualValue: 10.03, deviation: 0.03, average: 10.01, variance: 0.0002, standardDeviation: 0.014, testOperator: '王五', result: '合格' },
+                            { moduleName: '模块D', testDate: '2023-06-02', setValue: 10.0, actualValue: 9.88, deviation: -0.12, average: 9.94, variance: 0.0007, standardDeviation: 0.026, testOperator: '赵六', result: '不合格' },
+                            { moduleName: '模块E', testDate: '2023-06-02', setValue: 10.0, actualValue: 10.02, deviation: 0.02, average: 10.01, variance: 0.0001, standardDeviation: 0.010, testOperator: '钱七', result: '合格' }
+                        ];
+                    }, 300);
+                };
+
+                // 重置精度数据查询
+                const resetPrecisionQuery = () => {
+                    precisionQuery.moduleName = '';
+                    precisionQuery.testDate = '';
+                    precisionQuery.page = 1;
+                    loadPrecisionData();
+                };
+
+                // 加载监控数据
+                const loadMonitorData = () => {
+                    // 模拟API调用
+                    setTimeout(() => {
+                        monitorTotal.value = 45;
+                        monitorData.value = [
+                            { moduleName: '模块A', monitorTime: '2023-06-01 08:30:15', vibration: 120.5, speed: 2400, runtime: 2456, temperature: 65.2, pressure: 210.5, power: 1250, status: '正常' },
+                            { moduleName: '模块B', monitorTime: '2023-06-01 08:30:20', vibration: 118.3, speed: 2380, runtime: 2134, temperature: 68.7, pressure: 215.3, power: 1320, status: '正常' },
+                            { moduleName: '模块C', monitorTime: '2023-06-01 08:30:25', vibration: 122.1, speed: 2420, runtime: 1987, temperature: 71.2, pressure: 208.7, power: 1280, status: '正常' },
+                            { moduleName: '模块D', monitorTime: '2023-06-01 08:30:30', vibration: 130.5, speed: 2480, runtime: 2256, temperature: 75.8, pressure: 225.4, power: 1350, status: '警告' },
+                            { moduleName: '模块E', monitorTime: '2023-06-01 08:30:35', vibration: 119.8, speed: 2360, runtime: 2310, temperature: 67.5, pressure: 212.8, power: 1265, status: '正常' },
+                            { moduleName: '模块A', monitorTime: '2023-06-01 12:30:15', vibration: 121.2, speed: 2410, runtime: 2457, temperature: 68.3, pressure: 211.2, power: 1260, status: '正常' },
+                            { moduleName: '模块B', monitorTime: '2023-06-01 12:30:20', vibration: 119.5, speed: 2390, runtime: 2135, temperature: 70.2, pressure: 216.8, power: 1335, status: '正常' },
+                            { moduleName: '模块C', monitorTime: '2023-06-01 12:30:25', vibration: 123.8, speed: 2430, runtime: 1988, temperature: 73.5, pressure: 209.5, power: 1290, status: '正常' },
+                            { moduleName: '模块D', monitorTime: '2023-06-01 12:30:30', vibration: 132.7, speed: 2500, runtime: 2257, temperature: 78.2, pressure: 228.7, power: 1370, status: '警告' },
+                            { moduleName: '模块E', monitorTime: '2023-06-01 12:30:35', vibration: 120.3, speed: 2375, runtime: 2311, temperature: 69.1, pressure: 213.5, power: 1270, status: '正常' }
+                        ];
+                    }, 300);
+                };
+
+                // 重置监控数据查询
+                const resetMonitorQuery = () => {
+                    monitorQuery.moduleName = '';
+                    monitorQuery.monitorTime = '';
+                    monitorQuery.page = 1;
+                    loadMonitorData();
+                };
+
+                // 加载报警数据
+                const loadAlarmData = () => {
+                    // 模拟API调用
+                    setTimeout(() => {
+                        alarmTotal.value = 50;
+                        alarmData.value = [
+                            { moduleName: '模块A', alarmCode: 'A001', alarmInfo: '温度过高', alarmTime: '2023-06-01 10:23:45', level: '中危', status: '已处理', handler: '张三', handleTime: '2023-06-01 10:35:22', description: '调整冷却系统' },
+                            { moduleName: '模块B', alarmCode: 'B002', alarmInfo: '压力异常', alarmTime: '2023-06-01 11:45:12', level: '高危', status: '已处理', handler: '李四', handleTime: '2023-06-01 11:50:33', description: '检查压力阀' },
+                            { moduleName: '模块C', alarmCode: 'C003', alarmInfo: '振动超标', alarmTime: '2023-06-01 14:12:33', level: '中危', status: '已处理', handler: '王五', handleTime: '2023-06-01 14:25:11', description: '调整平衡' },
+                            { moduleName: '模块D', alarmCode: 'D004', alarmInfo: '通信中断', alarmTime: '2023-06-01 16:34:22', level: '低危', status: '未处理', handler: '', handleTime: '', description: '' },
+                            { moduleName: '模块E', alarmCode: 'E005', alarmInfo: '精度偏差', alarmTime: '2023-06-01 17:22:11', level: '中危', status: '已处理', handler: '赵六', handleTime: '2023-06-01 17:45:39', description: '重新校准' },
+                            { moduleName: '模块A', alarmCode: 'A006', alarmInfo: '电源波动', alarmTime: '2023-06-02 09:15:27', level: '低危', status: '已处理', handler: '张三', handleTime: '2023-06-02 09:25:44', description: '检查电源线路' },
+                            { moduleName: '模块B', alarmCode: 'B007', alarmInfo: '速度异常', alarmTime: '2023-06-02 10:33:19', level: '高危', status: '未处理', handler: '', handleTime: '', description: '' },
+                            { moduleName: '模块C', alarmCode: 'C008', alarmInfo: '温度传感器故障', alarmTime: '2023-06-02 11:45:55', level: '中危', status: '已处理', handler: '王五', handleTime: '2023-06-02 12:05:33', description: '更换传感器' },
+                            { moduleName: '模块D', alarmCode: 'D009', alarmInfo: '压力过低', alarmTime: '2023-06-02 13:22:41', level: '中危', status: '已处理', handler: '李四', handleTime: '2023-06-02 13:35:28', description: '检查密封性' },
+                            { moduleName: '模块E', alarmCode: 'E010', alarmInfo: '通信超时', alarmTime: '2023-06-02 15:17:33', level: '低危', status: '已处理', handler: '赵六', handleTime: '2023-06-02 15:25:19', description: '重启通信模块' }
+                        ];
+                    }, 300);
+                };
+
+                // 重置报警数据查询
+                const resetAlarmQuery = () => {
+                    alarmQuery.moduleName = '';
+                    alarmQuery.level = '';
+                    alarmQuery.dateRange = [];
+                    alarmQuery.page = 1;
+                    loadAlarmData();
+                };
+
+                // 导出Excel
+                const exportExcel = (type) => {
+                    ElMessage.success(`正在导出${getTabName(type)}数据...`);
+                    // 实际应用中这里应调用后端导出接口或使用前端Excel生成库
+                    // 此处简化处理
+                    setTimeout(() => {
+                        ElMessage.success(`成功导出${getTabName(type)}数据`);
+                    }, 1500);
+                };
+
+                // 获取标签页名称
+                const getTabName = (type) => {
+                    switch(type) {
+                        case 'operation': return '模块运行';
+                        case 'precision': return '模块精度';
+                        case 'monitor': return '模块监控';
+                        case 'alarm': return '模块报警';
+                        default: return '';
+                    }
+                };
+
+                // 标签页切换
+                const handleTabChange = (tabName) => {
+                    switch(tabName) {
+                        case 'operation':
+                            loadOperationData();
+                            break;
+                        case 'precision':
+                            loadPrecisionData();
+                            break;
+                        case 'monitor':
+                            loadMonitorData();
+                            break;
+                        case 'alarm':
+                            loadAlarmData();
+                            break;
+                    }
+                };
+
+                // 退出系统
+                const logout = () => {
+                    ElMessageBox.confirm('确定要退出系统吗？', '提示', {
+                        confirmButtonText: '确定',
+                        cancelButtonText: '取消',
+                        type: 'warning'
+                    }).then(() => {
+                        ElMessage.success('已退出系统');
+                    }).catch(() => {
+                        // 取消退出
+                    });
+                };
+
+                // 初始化加载数据
+                onMounted(() => {
+                    loadOperationData();
+                });
+
+                return {
+                    activeTab,
+                    moduleOptions,
+                    alarmLevelOptions,
+                    operationQuery,
+                    operationStats,
+                    operationData,
+                    operationTotal,
+                    precisionQuery,
+                    precisionData,
+                    precisionTotal,
+                    monitorQuery,
+                    monitorStats,
+                    monitorData,
+                    monitorTotal,
+                    alarmQuery,
+                    alarmStats,
+                    alarmData,
+                    alarmTotal,
+                    loadOperationData,
+                    resetOperationQuery,
+                    loadPrecisionData,
+                    resetPrecisionQuery,
+                    loadMonitorData,
+                    resetMonitorQuery,
+                    loadAlarmData,
+                    resetAlarmQuery,
+                    exportExcel,
+                    handleTabChange,
+                    logout
+                };
+            }
+        }).use(ElementPlus).mount('#app');
+    </script>
+</body>
+</html>
